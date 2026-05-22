@@ -1,58 +1,61 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Private Room Chat</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <div class="join-screen card" id="joinScreen">
-      <div class="brand">
-        <h1>Chat Room</h1>
-        <p>Join a private room with a username and room code.</p>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Room Chat</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="screen" id="join-screen">
+        <div class="card join-card">
+          <h1>Join a Chat Room</h1>
+          <p>Enter a username and room code to start messaging instantly.</p>
+          <form id="join-form">
+            <label>
+              Username
+              <input id="username" type="text" maxlength="20" placeholder="Your name" required />
+            </label>
+            <label>
+              Room code
+              <input id="room" type="text" maxlength="20" placeholder="Room name or code" required />
+            </label>
+            <button type="submit" class="primary-btn">Join Room</button>
+          </form>
+          <p class="note">Share the room code with anyone you want to chat with.</p>
+        </div>
       </div>
-      <form id="joinForm">
-        <label for="username">Username</label>
-        <input id="username" type="text" maxlength="20" placeholder="Your name" autocomplete="off" required />
-        <label for="room">Room Code</label>
-        <input id="room" type="text" maxlength="10" placeholder="Room code" autocomplete="off" required />
-        <button type="submit" class="primary">Join Room</button>
-      </form>
-      <p class="small-text">Room codes are case-insensitive. Share the code with people you want to chat with.</p>
+
+      <div class="screen hidden" id="chat-screen">
+        <div class="chat-header">
+          <div>
+            <p class="label">Room</p>
+            <h2 id="room-name"></h2>
+          </div>
+          <div class="status-block">
+            <span id="connection-status" class="status-dot status-disconnected">Disconnected</span>
+            <button id="clear-chat" class="secondary-btn">Clear Chat</button>
+          </div>
+        </div>
+
+        <div class="chat-body">
+          <div class="chat-info">
+            <p class="small-text">Messages are temporary and only stored while this room is active.</p>
+            <p class="small-text">Your username appears next to each message.</p>
+          </div>
+          <div id="messages" class="messages"></div>
+          <div class="typing-indicator" id="typing-indicator"></div>
+        </div>
+
+        <form id="message-form" class="message-form">
+          <input id="message-input" type="text" autocomplete="off" placeholder="Type your message..." maxlength="300" required />
+          <button type="submit" class="primary-btn">Send</button>
+        </form>
+      </div>
     </div>
 
-    <div class="chat-screen hidden" id="chatScreen">
-      <header class="chat-header">
-        <div>
-          <h2 id="roomLabel">Room</h2>
-          <p id="statusText" class="status-text">Connecting...</p>
-        </div>
-        <div class="room-meta">
-          <span id="participants">0 participants</span>
-          <button id="leaveBtn" class="secondary">Leave</button>
-        </div>
-      </header>
-
-      <main class="chat-body">
-        <div id="messages" class="messages"></div>
-      </main>
-
-      <div class="typing-row hidden" id="typingRow"><span id="typingText"></span></div>
-
-      <form id="messageForm" class="message-form">
-        <input id="messageInput" type="text" placeholder="Type your message…" autocomplete="off" />
-        <button type="submit" class="primary">Send</button>
-      </form>
-
-      <div class="chat-actions">
-        <button id="clearBtn" class="secondary">Clear Chat</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="app.js"></script>
-</body>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="app.js"></script>
+  </body>
 </html>

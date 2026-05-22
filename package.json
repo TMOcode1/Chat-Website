@@ -1,20 +1,14 @@
 {
-  "name": "realtime-chat-app",
+  "name": "chat-website",
   "version": "1.0.0",
-  "description": "Production-ready real-time chat application with private rooms and Socket.IO.",
+  "private": true,
+  "description": "Room-based real-time chat app with Express and Socket.IO.",
   "main": "server/server.js",
   "scripts": {
-    "start": "node server/server.js",
-    "dev": "nodemon server/server.js"
+    "start": "node server/server.js"
   },
-  "author": "Chat App",
-  "license": "MIT",
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.18.2",
+    "express": "^4.18.4",
     "socket.io": "^4.7.2"
-  },
-  "devDependencies": {
-    "nodemon": "^3.0.1"
   }
 }

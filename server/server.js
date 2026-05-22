@@ -1,130 +1,143 @@
+const path = require('path');
 const express = require('express');
 const http = require('http');
-const path = require('path');
-const cors = require('cors');
 const { Server } = require('socket.io');
 
 const app = express();
-app.use(cors());
-app.use(express.static(path.join(__dirname, '../client')));
-
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST'],
-  },
+    origin: '*'
+  }
 });
 
 const PORT = process.env.PORT || 3000;
 const rooms = {};
-const users = {};
 
-function formatTime(date) {
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function createRoom(room) {
+  if (!rooms[room]) {
+    rooms[room] = {
+      messages: [],
+      users: {}
+    };
+  }
+}
+
+function formatMessage(username, text, room, sessionId) {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    username,
+    text,
+    timestamp: new Date().toISOString(),
+    room,
+    sessionId
+  };
 }
 
 io.on('connection', (socket) => {
-  socket.on('joinRoom', ({ username, room }, callback) => {
+  socket.on('joinRoom', ({ username, room }) => {
     if (!username || !room) {
-      return callback && callback({ error: 'Username and room code are required.' });
+      socket.emit('joinError', 'Username and room code are required.');
+      return;
     }
 
-    room = room.trim().toUpperCase();
-    username = username.trim();
-
+    createRoom(room);
     socket.join(room);
-    users[socket.id] = { username, room };
-
-    if (!rooms[room]) {
-      rooms[room] = { messages: [], users: {} };
-    }
-
-    rooms[room].users[socket.id] = username;
-
-    socket.emit('chatHistory', rooms[room].messages);
-    io.to(room).emit('roomUsers', {
-      room,
-      users: Object.values(rooms[room].users),
-    });
-
-    io.to(room).emit('status', `${username} joined the room.`);
-    callback && callback({ success: true });
-  });
-
-  socket.on('sendMessage', (text, callback) => {
-    const user = users[socket.id];
-    if (!user || !text || !text.trim()) {
-      return callback && callback({ error: 'Message cannot be empty.' });
-    }
-
-    const message = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      username: user.username,
-      text: text.trim(),
-      time: formatTime(new Date()),
+    rooms[room].users[socket.id] = {
+      username,
+      connected: true,
+      sessionId: socket.id
     };
 
-    const room = user.room;
-    if (!rooms[room]) {
-      rooms[room] = { messages: [], users: {} };
-    }
+    const history = rooms[room].messages.slice(-200);
+    socket.emit('joinedRoom', {
+      room,
+      sessionId: socket.id,
+      history,
+      users: Object.values(rooms[room].users).map((user) => user.username)
+    });
 
-    rooms[room].messages.push(message);
-    if (rooms[room].messages.length > 200) {
-      rooms[room].messages.shift();
-    }
+    socket.to(room).emit('status', {
+      message: `${username} joined the room.`,
+      type: 'joined'
+    });
 
-    io.to(room).emit('newMessage', message);
-    callback && callback({ success: true });
+    io.to(room).emit('roomUsers', {
+      users: Object.values(rooms[room].users).map((user) => user.username)
+    });
   });
 
-  socket.on('clearChat', () => {
-    const user = users[socket.id];
-    if (!user) return;
+  socket.on('newMessage', ({ room, text }) => {
+    const roomData = rooms[room];
+    const user = roomData?.users[socket.id];
 
-    const room = user.room;
-    if (!rooms[room]) return;
+    if (!roomData || !user || !text || !text.trim()) {
+      return;
+    }
 
-    rooms[room].messages = [];
-    io.to(room).emit('chatCleared');
-    io.to(room).emit('status', 'Chat history was cleared.');
+    const message = formatMessage(user.username, text.trim(), room, socket.id);
+    roomData.messages.push(message);
+
+    if (roomData.messages.length > 200) {
+      roomData.messages.shift();
+    }
+
+    io.to(room).emit('message', message);
   });
 
-  socket.on('typing', (isTyping) => {
-    const user = users[socket.id];
-    if (!user) return;
-    socket.to(user.room).emit('typing', { username: user.username, isTyping });
+  socket.on('clearChat', ({ room }) => {
+    const roomData = rooms[room];
+    const user = roomData?.users[socket.id];
+
+    if (!roomData || !user) {
+      return;
+    }
+
+    roomData.messages = [];
+    io.to(room).emit('clearChat');
+  });
+
+  socket.on('typing', ({ room, isTyping, username }) => {
+    if (!room || !username) {
+      return;
+    }
+    socket.to(room).emit('typing', {
+      username,
+      isTyping
+    });
   });
 
   socket.on('disconnect', () => {
-    const user = users[socket.id];
-    if (!user) return;
+    for (const room of Object.keys(rooms)) {
+      const roomData = rooms[room];
 
-    const { username, room } = user;
+      if (roomData.users[socket.id]) {
+        const username = roomData.users[socket.id].username;
+        delete roomData.users[socket.id];
 
-    if (rooms[room]) {
-      delete rooms[room].users[socket.id];
-
-      if (Object.keys(rooms[room].users).length === 0) {
-        delete rooms[room];
-      } else {
-        io.to(room).emit('roomUsers', {
-          room,
-          users: Object.values(rooms[room].users),
+        socket.to(room).emit('status', {
+          message: `${username} left the room.`,
+          type: 'left'
         });
-        io.to(room).emit('status', `${username} left the room.`);
+
+        io.to(room).emit('roomUsers', {
+          users: Object.values(roomData.users).map((user) => user.username)
+        });
+
+        if (Object.keys(roomData.users).length === 0) {
+          delete rooms[room];
+        }
       }
     }
-
-    delete users[socket.id];
   });
 });
 
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
+app.use(express.static(path.join(__dirname, '../client')));
+
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, '../client/index.html'));
 });
 
 server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`Server listening on port ${PORT}`);
 });

@@ -1,207 +1,176 @@
-const BACKEND_URL = 'https://YOUR_DEPLOYED_BACKEND_URL';
-const socket = BACKEND_URL.includes('YOUR_DEPLOYED_BACKEND_URL') ? io() : io(BACKEND_URL);
-
-const joinScreen = document.getElementById('joinScreen');
-const chatScreen = document.getElementById('chatScreen');
-const joinForm = document.getElementById('joinForm');
+const socket = io();
+const joinScreen = document.getElementById('join-screen');
+const chatScreen = document.getElementById('chat-screen');
+const joinForm = document.getElementById('join-form');
+const messageForm = document.getElementById('message-form');
 const usernameInput = document.getElementById('username');
 const roomInput = document.getElementById('room');
-const roomLabel = document.getElementById('roomLabel');
-const statusText = document.getElementById('statusText');
-const participantsText = document.getElementById('participants');
-const leaveBtn = document.getElementById('leaveBtn');
+const messageInput = document.getElementById('message-input');
 const messagesContainer = document.getElementById('messages');
-const messageForm = document.getElementById('messageForm');
-const messageInput = document.getElementById('messageInput');
-const clearBtn = document.getElementById('clearBtn');
-const typingRow = document.getElementById('typingRow');
-const typingText = document.getElementById('typingText');
+const roomNameElement = document.getElementById('room-name');
+const connectionStatus = document.getElementById('connection-status');
+const typingIndicator = document.getElementById('typing-indicator');
+const clearChatButton = document.getElementById('clear-chat');
 
-let currentUser = '';
 let currentRoom = '';
-let typingUsers = new Set();
+let currentUsername = '';
+let sessionId = '';
 let typingTimeout;
+let isTyping = false;
 
-function updateStatus(text) {
-  statusText.textContent = text;
+function showElement(element) {
+  element.classList.remove('hidden');
 }
 
-function updateParticipants(users) {
-  const count = users.length;
-  participantsText.textContent = `${count} participant${count === 1 ? '' : 's'}`;
+function hideElement(element) {
+  element.classList.add('hidden');
 }
 
-function showChatScreen() {
-  joinScreen.classList.add('hidden');
-  chatScreen.classList.remove('hidden');
-  roomLabel.textContent = `Room: ${currentRoom}`;
-  messageInput.focus();
+function setStatus(connected) {
+  connectionStatus.textContent = connected ? 'Connected' : 'Disconnected';
+  connectionStatus.classList.toggle('status-connected', connected);
+  connectionStatus.classList.toggle('status-disconnected', !connected);
 }
 
-function showJoinScreen() {
-  chatScreen.classList.add('hidden');
-  joinScreen.classList.remove('hidden');
+function formatTimestamp(iso) {
+  const date = new Date(iso);
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function createMessageBubble(message) {
-  const bubble = document.createElement('div');
-  const isMine = message.username === currentUser;
-  bubble.className = `message-bubble ${isMine ? 'mine' : 'other'}`;
+function addMessage(message, isSystem = false) {
+  const own = message.sessionId === sessionId;
+  const messageEl = document.createElement('div');
+  messageEl.className = `message ${own ? 'own' : 'other'}`;
 
-  const author = document.createElement('div');
-  author.className = 'message-author';
-  author.textContent = message.username === currentUser ? 'You' : message.username;
-
-  const text = document.createElement('div');
-  text.className = 'message-text';
-  text.textContent = message.text;
-
-  const time = document.createElement('div');
-  time.className = 'message-time';
-  time.textContent = message.time;
-
-  bubble.appendChild(author);
-  bubble.appendChild(text);
-  bubble.appendChild(time);
-
-  return bubble;
-}
-
-function addMessage(message) {
-  const bubble = createMessageBubble(message);
-  messagesContainer.appendChild(bubble);
-  messagesContainer.scrollTop = messagesContainer.scrollHeight;
-}
-
-function loadChatHistory(messages) {
-  messagesContainer.innerHTML = '';
-  messages.forEach(addMessage);
-  messagesContainer.scrollTop = messagesContainer.scrollHeight;
-}
-
-function clearChatHistory() {
-  messagesContainer.innerHTML = '';
-  updateStatus('Chat was cleared.');
-}
-
-function setTypingIndicators() {
-  if (typingUsers.size > 0) {
-    const names = Array.from(typingUsers).join(', ');
-    typingText.textContent = `${names} ${typingUsers.size === 1 ? 'is' : 'are'} typing...`;
-    typingRow.classList.remove('hidden');
+  if (isSystem) {
+    messageEl.className = 'message other';
+    messageEl.innerHTML = `<span class="message-text">${message}</span>`;
   } else {
-    typingRow.classList.add('hidden');
+    messageEl.innerHTML = `
+      <span class="message-username">${own ? 'You' : message.username}</span>
+      <span class="message-text">${message.text}</span>
+      <span class="message-time">${formatTimestamp(message.timestamp)}</span>
+    `;
   }
+
+  messagesContainer.appendChild(messageEl);
+  messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
 
-function stopTyping() {
+function showHistory(history) {
+  messagesContainer.innerHTML = '';
+  history.forEach((message) => addMessage(message));
+}
+
+function showStatusMessage(text) {
+  if (!text) return;
+  const statusEl = document.createElement('div');
+  statusEl.className = 'message other';
+  statusEl.innerHTML = `<span class="message-text"><em>${text}</em></span>`;
+  messagesContainer.appendChild(statusEl);
+  messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function handleTypingInput() {
+  if (!currentRoom || !currentUsername) return;
+  if (!isTyping) {
+    isTyping = true;
+    socket.emit('typing', { room: currentRoom, isTyping: true, username: currentUsername });
+  }
+
   clearTimeout(typingTimeout);
-  socket.emit('typing', false);
+  typingTimeout = setTimeout(() => {
+    isTyping = false;
+    socket.emit('typing', { room: currentRoom, isTyping: false, username: currentUsername });
+  }, 900);
 }
 
 joinForm.addEventListener('submit', (event) => {
   event.preventDefault();
+  currentUsername = usernameInput.value.trim();
+  currentRoom = roomInput.value.trim().toLowerCase();
 
-  const username = usernameInput.value.trim();
-  const room = roomInput.value.trim().toUpperCase();
-
-  if (!username || !room) {
+  if (!currentUsername || !currentRoom) {
     return;
   }
 
-  currentUser = username;
-  currentRoom = room;
-  showChatScreen();
-  updateStatus('Connecting...');
-
-  socket.emit('joinRoom', { username, room }, (response) => {
-    if (response && response.error) {
-      alert(response.error);
-      showJoinScreen();
-      return;
-    }
-    updateStatus('Connected');
+  socket.emit('joinRoom', {
+    username: currentUsername,
+    room: currentRoom
   });
-});
-
-leaveBtn.addEventListener('click', () => {
-  window.location.reload();
 });
 
 messageForm.addEventListener('submit', (event) => {
   event.preventDefault();
-
   const text = messageInput.value.trim();
-  if (!text) return;
+  if (!text || !currentRoom) return;
 
-  socket.emit('sendMessage', text, (response) => {
-    if (response && response.error) {
-      alert(response.error);
-      return;
-    }
-    messageInput.value = '';
-    stopTyping();
+  socket.emit('newMessage', {
+    room: currentRoom,
+    text
   });
+
+  messageInput.value = '';
+  messageInput.focus();
 });
 
-messageInput.addEventListener('input', () => {
-  const text = messageInput.value.trim();
-  if (text) {
-    socket.emit('typing', true);
-    clearTimeout(typingTimeout);
-    typingTimeout = setTimeout(() => {
-      socket.emit('typing', false);
-    }, 700);
-  } else {
-    socket.emit('typing', false);
-    clearTimeout(typingTimeout);
-  }
-});
+messageInput.addEventListener('input', handleTypingInput);
 
-clearBtn.addEventListener('click', () => {
-  if (!confirm('Clear the chat history for everyone in this room?')) return;
-  socket.emit('clearChat');
+clearChatButton.addEventListener('click', () => {
+  if (!currentRoom) return;
+  socket.emit('clearChat', { room: currentRoom });
 });
 
 socket.on('connect', () => {
-  updateStatus('Connected');
+  setStatus(true);
 });
 
 socket.on('disconnect', () => {
-  updateStatus('Disconnected — reconnecting...');
+  setStatus(false);
+  showStatusMessage('Connection lost. Reconnecting...');
 });
 
-socket.on('chatHistory', (messages) => {
-  loadChatHistory(messages);
+socket.on('joinedRoom', ({ room, sessionId: id, history }) => {
+  sessionId = id;
+  roomNameElement.textContent = room;
+  showElement(chatScreen);
+  hideElement(joinScreen);
+  setStatus(true);
+  showHistory(history);
+  showStatusMessage('You joined the room.');
 });
 
-socket.on('newMessage', (message) => {
+socket.on('joinError', (error) => {
+  alert(error);
+});
+
+socket.on('message', (message) => {
   addMessage(message);
 });
 
-socket.on('chatCleared', () => {
-  clearChatHistory();
+socket.on('clearChat', () => {
+  messagesContainer.innerHTML = '';
+  showStatusMessage('Chat was cleared.');
 });
 
-socket.on('status', (message) => {
-  updateStatus(message);
-});
-
-socket.on('roomUsers', ({ users }) => {
-  updateParticipants(users);
+socket.on('status', ({ message }) => {
+  showStatusMessage(message);
 });
 
 socket.on('typing', ({ username, isTyping }) => {
-  if (username === currentUser) return;
-
-  if (isTyping) {
-    typingUsers.add(username);
-  } else {
-    typingUsers.delete(username);
+  if (!isTyping) {
+    typingIndicator.textContent = '';
+    return;
   }
-  setTypingIndicators();
+  if (username === currentUsername) {
+    typingIndicator.textContent = '';
+    return;
+  }
+  typingIndicator.textContent = `${username} is typing...`;
 });
 
-window.addEventListener('beforeunload', () => {
-  socket.emit('typing', false);
+socket.on('roomUsers', ({ users }) => {
+  // room user list can be extended here if needed
 });
+
+setStatus(false);
